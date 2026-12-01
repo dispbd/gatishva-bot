@@ -1,6 +1,7 @@
 // Builds src/data/streets.ts, the street gazetteer, from OpenStreetMap.
 //
-//   node scripts/build-streets.mjs
+//   node scripts/build-streets.mjs            every city
+//   node scripts/build-streets.mjs ფოთი       just Poti, the rest kept
 //
 // Every named street of the cities below, with its Georgian, Russian and
 // English names and the names it is also known by. Overpass is too unreliable
@@ -85,7 +86,14 @@ out tags;`;
 // A city Overpass cannot answer for keeps the list it had.
 const previous = await import("../src/data/streets.ts").then((m) => m.STREETS, () => ({}));
 const out = {};
+// "node scripts/build-streets.mjs ფოთი" fetches only the cities named, and
+// keeps the others as they are.
+const only = process.argv.slice(2);
 for (const city of CITIES) {
+  if (only.length && !only.includes(city) && previous[city]) {
+    out[city] = previous[city];
+    continue;
+  }
   try {
     out[city] = await streetsOf(city);
     console.log(`${city}: ${out[city].length} streets`);
