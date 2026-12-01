@@ -119,6 +119,7 @@ export interface Strings {
   /** A typed address the notices read more than one way. */
   chooseTitle: (typed: string) => string;
   chooseHint: string;
+  chooseNear: string;
   chooseAll: string;
   chooseCity: (city: string) => string;
   chooseOther: string;
@@ -253,6 +254,7 @@ const ru: Strings = {
   notSeenYet: "В недавних отключениях её не было — пришлю, как только появится.",
   chooseTitle: (t) => `«${t}» может означать разные места. Какое ваше?`,
   chooseHint: "Число — сколько раз адрес встречался в отключениях за месяц.",
+  chooseNear: "📍 Возле этой точки несколько улиц. Какая ваша?",
   chooseAll: "Все эти",
   chooseCity: (c) => `🏙 ${c} — весь город`,
   chooseOther: "✏️ Другое — напишу точнее",
@@ -384,6 +386,7 @@ Sources: GWP (water, Tbilisi), Telasi (power, Tbilisi), Tbilisi Energy (gas, Tbi
   notSeenYet: "Not in any recent outage — I'll send it as soon as it turns up.",
   chooseTitle: (t) => `“${t}” can mean several places. Which one is yours?`,
   chooseHint: "The number is how many outages named it this month.",
+  chooseNear: "📍 There are several streets by this point. Which one is yours?",
   chooseAll: "All of these",
   chooseCity: (c) => `🏙 ${c} — the whole city`,
   chooseOther: "✏️ Something else — I'll be more precise",
@@ -516,6 +519,7 @@ const ka: Strings = {
   notSeenYet: "ბოლო გათიშვებში არ ყოფილა — გამოგიგზავნით, როგორც კი გამოჩნდება.",
   chooseTitle: (t) => `„${t}“ რამდენიმე ადგილს შეიძლება ნიშნავდეს. რომელია თქვენი?`,
   chooseHint: "რიცხვი — რამდენჯერ ჩანდა ეს მისამართი ბოლო თვის გათიშვებში.",
+  chooseNear: "📍 ამ წერტილთან რამდენიმე ქუჩაა. რომელია თქვენი?",
   chooseAll: "ყველა",
   chooseCity: (c) => `🏙 ${c} — მთელი ქალაქი`,
   chooseOther: "✏️ სხვა — დავაზუსტებ",

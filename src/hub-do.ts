@@ -127,13 +127,15 @@ export interface AddResult {
  */
 export type PlaceOutcome =
   | { status: "added"; result: AddResult; pending: number; alternatives: number }
-  | { status: "choose"; pending: number; candidates: Candidate[] };
+  | { status: "choose"; pending: number; candidates: Candidate[]; near: boolean };
 
 interface Pending {
   text: string;
   candidates: Candidate[];
   /** The subscription made from it so far, replaced by another pick. */
   subId?: number;
+  /** The streets around a point on the map, not readings of typed text. */
+  near?: boolean;
 }
 
 export class Hub extends DurableObject<Env> {
@@ -943,7 +945,7 @@ export class Hub extends DurableObject<Env> {
   }
 
   /** `district`, when given, is the subscriber's own word on where the street is. */
-  async addStreet(chat: ChatInfo, label: string, city = DEFAULT_CITY, district?: string): Promise<AddResult> {
+  async addStreet(chat: ChatInfo, label: string, city = DEFAULT_CITY, district?: string | string[]): Promise<AddResult> {
     const sub = streetSub(label, city);
     if (sub.keys.length === 0) {
       return { ok: false, error: "too_short", current: 0, examples: [], districts: [] };
@@ -967,11 +969,12 @@ export class Hub extends DurableObject<Env> {
   }
 
   /**
-   * A subscription from a point on a map, already read by the geocoder: its
-   * district is the point's own, so it is pinned, and there is nothing to ask.
+   * A subscription from a point on a map, already read by the geocoder: the
+   * street at the point and the streets around it. Their districts are the
+   * point's own, so they are pinned; with more than one street, ask which.
    */
-  async addReading(chat: ChatInfo, label: string, q: PlaceQuery): Promise<PlaceOutcome> {
-    return await this.offer(chat, label, [q], true);
+  async addReading(chat: ChatInfo, label: string, qs: PlaceQuery[]): Promise<PlaceOutcome> {
+    return await this.offer(chat, label, qs, true);
   }
 
   /** Subscribe to the one reading the notices support, or ask which of several. */
@@ -981,15 +984,15 @@ export class Hub extends DurableObject<Env> {
     this.touchChat(chat);
     this.sql.exec(
       `INSERT INTO pending (chat_id, created, data) VALUES (?, ?, ?)`,
-      chat.id, nowSec(), JSON.stringify({ text, candidates: list } satisfies Pending),
+      chat.id, nowSec(), JSON.stringify({ text, candidates: list, near: pinned } satisfies Pending),
     );
     const pending = this.rows<{ id: number }>(`SELECT last_insert_rowid() AS id`)[0]!.id;
-    if (needsChoice(list)) return { status: "choose", pending, candidates: list };
+    if (needsChoice(list)) return { status: "choose", pending, candidates: list, near: pinned };
     // A district read off a single notice is not pinned unasked; the
     // subscription learns its districts from the notices as it always has.
     const only = list[0];
     const result = await this.subscribe(chat, only ? (only.inferred ? { ...only, district: undefined } : only) : qs[0]!);
-    this.setPending(pending, { text, candidates: list, subId: result.sub?.id });
+    this.setPending(pending, { text, candidates: list, subId: result.sub?.id, near: pinned });
     return { status: "added", result, pending, alternatives: Math.max(0, list.length - 1) };
   }
 
@@ -1011,12 +1014,12 @@ export class Hub extends DurableObject<Env> {
   }
 
   /** "✏️ Not this one": the subscription goes, and the readings come back. */
-  notThis(chatId: number, pending: number): { text: string; candidates: Candidate[] } | undefined {
+  notThis(chatId: number, pending: number): { text: string; candidates: Candidate[]; near: boolean } | undefined {
     const p = this.pendingOf(chatId, pending);
     if (!p) return undefined;
     if (p.subId) this.removeSub(chatId, p.subId);
-    this.setPending(pending, { text: p.text, candidates: p.candidates });
-    return { text: p.text, candidates: p.candidates };
+    this.setPending(pending, { text: p.text, candidates: p.candidates, near: p.near });
+    return { text: p.text, candidates: p.candidates, near: !!p.near };
   }
 
   private pendingOf(chatId: number, id: number): Pending | undefined {
@@ -1037,7 +1040,8 @@ export class Hub extends DurableObject<Env> {
       if (!q.street) return q.city === DEFAULT_CITY
         ? { ok: false, error: "too_short", current: 0, examples: [], districts: [] }
         : { ...(await this.addCity(chat, q.city)), city: q.city };
-      return { ...(await this.addStreet(chat, q.street, q.city, q.district)), city: q.city };
+      const districts = [q.district, ...(q.alsoDistricts ?? [])].filter((d): d is string => !!d);
+      return { ...(await this.addStreet(chat, q.street, q.city, districts)), city: q.city };
     }
     const lang = this.langOf(chat.id);
     // "Бакуриани, Гоголадзе": the municipality is said in the confirmation, not in /list.
@@ -1057,7 +1061,7 @@ export class Hub extends DurableObject<Env> {
     return this.add(chat, citySub(city));
   }
 
-  private async add(chat: ChatInfo, fresh: Omit<Sub, "id" | "chatId">, district?: string): Promise<AddResult> {
+  private async add(chat: ChatInfo, fresh: Omit<Sub, "id" | "chatId">, district?: string | string[]): Promise<AddResult> {
     this.touchChat(chat);
     const count = this.rows<{ n: number }>(`SELECT COUNT(*) AS n FROM subs WHERE chat_id = ?`, chat.id)[0]?.n ?? 0;
     if (count >= MAX_SUBS_PER_CHAT) {
@@ -1070,11 +1074,9 @@ export class Hub extends DurableObject<Env> {
     const sub = this.subsOf(chat.id).find(
       (s) => s.kind === fresh.kind && s.city === fresh.city && storedKeys(s) === storedKeys(fresh),
     )!;
-    if (district) {
-      this.sql.exec(
-        `INSERT OR REPLACE INTO sub_districts (sub_id, district, manual) VALUES (?, ?, 1)`, sub.id, district,
-      );
-      if (!sub.districts?.includes(district)) (sub.districts ??= []).push(district);
+    for (const d of [district ?? []].flat()) {
+      this.sql.exec(`INSERT OR REPLACE INTO sub_districts (sub_id, district, manual) VALUES (?, ?, 1)`, sub.id, d);
+      if (!sub.districts?.includes(d)) (sub.districts ??= []).push(d);
     }
 
     // Learn where the street is from everything stored first, so that a

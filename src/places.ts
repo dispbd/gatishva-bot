@@ -78,6 +78,8 @@ export interface PlaceQuery {
   street?: string;
   /** The subscriber's own word on the Tbilisi district. */
   district?: string;
+  /** More districts to pin, when a point on the map lies in two (see src/geo.ts). */
+  alsoDistricts?: string[];
 }
 
 /**

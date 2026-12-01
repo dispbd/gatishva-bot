@@ -2,7 +2,7 @@
 // The Nominatim addresses are real answers of 20 October 2026.
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { pointOfUrl, readLink, pointOfHtml, addressOfUrl, fromPhoton, findMapLink, placeOfAddress, reverseGeocode } from "../src/geo.ts";
+import { pointOfUrl, readLink, pointOfHtml, addressOfUrl, fromPhoton, findMapLink, placeOfAddress, reverseGeocode, streetsNear } from "../src/geo.ts";
 import { fromFullAddress } from "../src/places.ts";
 
 test("every maps app's link gives its point", () => {
@@ -140,4 +140,33 @@ test("a Google place link is read as its address, without asking for the page", 
   assert.equal(fromFullAddress("Baia Gallery, 19A Pavle Ingorokva St, Tbilisi 0108", []), "Pavle Ingorokva St");
   // A date naming the street keeps its number.
   assert.equal(fromFullAddress("9 April St 5, Tbilisi, Georgia", []), "9 April St");
+});
+
+// The pin of I. Skhirtladze Street 32B, Tbilisi (2026-12-01): the geocoders'
+// nearest street is the next one over, and OpenStreetMap's district is Vake
+// while the neighbourhood is Saburtalo.
+test("a point by two streets offers both, and pins both districts", async (t) => {
+  assert.deepEqual(
+    placeOfAddress({
+      road: "კალისტრატე ქუთათელაძის ქუჩა", neighbourhood: "საბურთალო", quarter: "შანხაის დასახლება",
+      suburb: "ვაკის რაიონი", city: "თბილისი", country_code: "ge",
+    }),
+    { city: "თბილისი", street: "კალისტრატე ქუთათელაძის ქუჩა", district: "საბურთალო", alsoDistricts: ["ვაკე"] },
+  );
+  mock.method(globalThis, "fetch", async () => Response.json({ features: [
+    { properties: { name: "კალისტრატე ქუთათელაძის ქუჩა", osm_key: "highway" } },
+    { properties: { name: "ირინე სხირტლაძის ქუჩა", osm_key: "highway" } },
+    { properties: { name: "ირინე სხირტლაძის ქუჩა", osm_key: "highway" } },
+    { properties: { name: "Service road", osm_key: "highway" } },
+  ] }));
+  t.after(() => mock.restoreAll());
+  assert.deepEqual(await streetsNear({ lat: 41.7218, lon: 44.7425 }), ["კალისტრატე ქუთათელაძის ქუჩა", "ირინე სხირტლაძის ქუჩა"]);
+  // Photon gives a street found as itself under "name".
+  assert.equal(fromPhoton({ name: "ირინე სხირტლაძის ქუჩა", osm_key: "highway", city: "თბილისი", countrycode: "GE" }).road, "ირინე სხირტლაძის ქუჩა");
+});
+
+test("no streets around when Photon will not answer", async (t) => {
+  mock.method(globalThis, "fetch", async () => new Response("busy", { status: 503 }));
+  t.after(() => mock.restoreAll());
+  assert.deepEqual(await streetsNear({ lat: 41.7218, lon: 44.7425 }), []);
 });

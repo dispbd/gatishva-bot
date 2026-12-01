@@ -57,6 +57,9 @@ async function nominatim(p: Point): Promise<OsmAddress | undefined> {
 
 /** Photon's properties of the nearest feature (OpenStreetMap's own, Georgian, names). */
 export interface PhotonProperties {
+  /** The feature's own name: the street's, when the feature is a street. */
+  name?: string;
+  osm_key?: string;
   street?: string;
   housenumber?: string;
   locality?: string;
@@ -77,6 +80,31 @@ async function photon(p: Point): Promise<OsmAddress | undefined> {
   });
 }
 
+/** How far around a point a street may be the subscriber's, in kilometres. */
+const NEAR_KM = 0.08;
+/** At most this many streets are offered for one point. */
+export const NEAR_STREETS = 4;
+
+/**
+ * The named streets around a point, nearest first, Georgian. The geocoder
+ * gives the one street nearest the pin, which at a corner is often the other
+ * one: the pin of I. Skhirtladze 32B is 22 m from Kalistrate Kutateladze
+ * Street and 48 m from its own (2026-12-01). Empty when Photon will not answer.
+ */
+export async function streetsNear(p: Point): Promise<string[]> {
+  const url = `${PHOTON}?lat=${p.lat}&lon=${p.lon}&limit=10&radius=${NEAR_KM}&osm_tag=highway`;
+  try {
+    return await fetchWithin(url, { headers: { "User-Agent": USER_AGENT } }, 5000, async (r) => {
+      if (!r.ok) return [];
+      const body = (await r.json()) as { features?: { properties?: PhotonProperties }[] };
+      const names = (body.features ?? []).map((f) => f.properties?.name).filter((n): n is string => !!n && /[ა-ჿ]/.test(n));
+      return [...new Set(names)].slice(0, NEAR_STREETS);
+    });
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Photon's names in Nominatim's shape. Photon calls a small town like
  * Bakuriani a "city"; a city the bot does not know as a municipality is a
@@ -85,7 +113,8 @@ async function photon(p: Point): Promise<OsmAddress | undefined> {
 export function fromPhoton(p: PhotonProperties): OsmAddress {
   const known = p.city && (p.city === "თბილისი" || KNOWN_CITIES.includes(p.city));
   return {
-    road: p.street,
+    // A point on the street itself comes back as the street, with its name as "name".
+    road: p.street ?? (p.osm_key === "highway" ? p.name : undefined),
     house_number: p.housenumber,
     quarter: p.locality,
     suburb: p.district,
@@ -105,19 +134,36 @@ function districtOfSuburb(suburb: string | undefined): string | undefined {
 }
 
 /**
+ * The Tbilisi districts a point lies in, as the city names them and as its
+ * people do. OpenStreetMap puts I. Skhirtladze Street, by the Vazha-Pshavela
+ * quarters, in the administrative "ვაკის რაიონი", while its neighbourhood is
+ * "საბურთალო" — which is what the subscriber, and likely a provider, calls it.
+ * Both are pinned, the neighbourhood first.
+ */
+function districtsOf(a: OsmAddress): string[] {
+  const named = (x: string | undefined) => (x && TBILISI_DISTRICTS.includes(x) ? x : undefined);
+  const all = [named(a.neighbourhood), named(a.quarter), districtOfSuburb(a.suburb)].filter((d): d is string => !!d);
+  return [...new Set(all)];
+}
+
+/**
  * What Nominatim's address means for a subscription: municipality,
  * settlement, street, Tbilisi district. "outside" for a point beyond Georgia.
  *
- * In Tbilisi the suburb is a district, and a quarter like Tskneti is left out:
- * Telasi abbreviates it ("(წყნ)"), so requiring the name would miss notices.
- * Elsewhere the county "ბორჯომის მუნიციპალიტეტი" is the municipality and a
- * town or village in it, "ბაკურიანი", the settlement.
+ * In Tbilisi a quarter like Tskneti is left out: Telasi abbreviates it
+ * ("(წყნ)"), so requiring the name would miss notices. Elsewhere the county
+ * "ბორჯომის მუნიციპალიტეტი" is the municipality and a town or village in it,
+ * "ბაკურიანი", the settlement.
  */
 export function placeOfAddress(a: OsmAddress): PlaceQuery | "outside" | undefined {
   if (a.country_code && a.country_code !== "ge") return "outside";
   const street = a.road;
   const settlement = a.town ?? a.village ?? a.hamlet;
-  if (a.city === "თბილისი") return street ? { city: a.city, street, district: districtOfSuburb(a.suburb) } : undefined;
+  if (a.city === "თბილისი") {
+    if (!street) return undefined;
+    const [district, ...also] = districtsOf(a);
+    return { city: a.city, street, district, ...(also.length ? { alsoDistricts: also } : {}) };
+  }
   const county = /^(\S+)\s+მუნიციპალიტეტი$/.exec(a.county ?? "")?.[1];
   const city =
     (a.city && KNOWN_CITIES.includes(a.city) ? a.city : undefined) ??
