@@ -156,3 +156,12 @@ test("the second key is the surname, not the longest word", () => {
   assert.deepEqual(streetKeys("Руставели 12"), ["rustaveli12", "rustavel"]);
   assert.deepEqual(streetKeys("I. Skhirtladze Street"), ["ishirtladz", "shirtladz"]);
 });
+
+test("romanised Georgian street words are not names", () => {
+  // "gamzir" matched every avenue in the city (2026-12-01).
+  assert.deepEqual(streetKeys("Aleksandre Kazbegis gamziri"), ["aleksandrekazbegis", "kazbegis"]);
+  assert.equal(findKeys("პარნავაზ მეფის გამზ. N 22", streetKeys("Aleksandre Kazbegis gamziri")).length, 0);
+  assert.ok(findKeys("ალექსანდრე ყაზბეგის გამზ. N 12", streetKeys("Aleksandre Kazbegis gamziri")).length > 0);
+  assert.deepEqual(streetKeys("Irine Skhirtladzis kucha"), streetKeys("Irine Skhirtladzis"));
+  assert.deepEqual(streetKeys("Гамзири Казбеги"), streetKeys("Казбеги"));
+});
