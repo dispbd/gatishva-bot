@@ -9,6 +9,7 @@
     "tail": "wrangler tail",
     "setup": "node scripts/setup-telegram.mjs",
     "probe": "node scripts/probe-sources.mjs",
+    "streets": "node scripts/build-streets.mjs",
     "test": "node --test",
     "typecheck": "wrangler types --strict-vars=false && tsc --noEmit",
     "check": "npm run typecheck && npm test"

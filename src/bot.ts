@@ -18,6 +18,7 @@ import { tg, describe, escapeHtml } from "./telegram.ts";
 import type { TgUpdate, TgMessage, TgCallbackQuery, TgUser } from "./telegram.ts";
 import { splitCityStreet, resolveCity, KNOWN_CITIES } from "./cities.ts";
 import { translit, addressLocal, skel } from "./georgian.ts";
+import { streetName } from "./streets.ts";
 import { DEFAULT_CITY } from "./match.ts";
 import type { Sub } from "./match.ts";
 import { UTILITY_ICON } from "./render.ts";
@@ -256,8 +257,11 @@ function candidateLabel(c: Candidate, lang: Lang): string {
   const city = translit(c.city, lang);
   if (isWholeCity(c)) return t(lang).chooseCity(city);
   if (c.place) return `${translit(c.place, lang)}${c.street ? `, ${c.street}` : ""} (${city})`;
-  // The published address names the street best; its house numbers do not belong here.
-  const street = c.example
+  // The gazetteer's own name, or else the published address, which names the
+  // street better than what was typed; its house numbers do not belong here.
+  const street = c.canonical
+    ? streetName(c.canonical, c.city, lang)
+    : c.example
     ? addressLocal(c.example, lang).replace(/\s*(№|No\.)\s*[\d\s,\-–]+.*$/, "").replace(/\s*\((?:нечёт|чёт|odd|even)\.?\)$/, "")
     : (c.street ?? "");
   const where = c.district ? ` · ${translit(c.district, lang)}` : "";
@@ -271,7 +275,7 @@ function chooseKeyboard(pending: number, list: Candidate[], lang: Lang) {
     callback_data: `pk:${pending}:${i}`,
   }]);
   // One street in several districts: it may be the subscriber's in all of them.
-  const same = (c: Candidate) => `${c.city}|${c.place ?? ""}|${c.street ?? ""}`;
+  const same = (c: Candidate) => `${c.city}|${c.place ?? ""}|${c.canonical ?? c.street ?? ""}`;
   if (list.length > 1 && list.every((c) => same(c) === same(list[0]!))) {
     rows.push([{ text: S.chooseAll, callback_data: `pk:${pending}:a` }]);
   }

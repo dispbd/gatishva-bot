@@ -1,0 +1,48 @@
+# Rebuilds the street gazetteer from OpenStreetMap once a month and opens a
+# pull request when anything changed. Merging it deploys, as any merge does.
+#
+# Opening the pull request needs Settings → Actions → General → "Allow GitHub
+# Actions to create and approve pull requests"; without it the branch is still
+# pushed, and the pull request can be opened by hand.
+name: Street gazetteer
+
+on:
+  schedule:
+    - cron: "17 3 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node scripts/build-streets.mjs
+      - run: npm test
+      - name: Open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only the date line changed: nothing to propose.
+          if [ "$(git diff --numstat src/data/streets.ts | cut -f1)" = "1" ] || git diff --quiet; then
+            echo "No street changes."
+            exit 0
+          fi
+          branch="data/streets-$(date +%Y-%m)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git commit -am "Refresh the street gazetteer from OpenStreetMap"
+          git push -f origin "$branch"
+          gh pr create --base master --head "$branch" \
+            --title "Refresh the street gazetteer from OpenStreetMap" \
+            --body "Monthly rebuild by scripts/build-streets.mjs. Street names © OpenStreetMap contributors, ODbL." \
+            || echo "The branch is pushed; open the pull request by hand."

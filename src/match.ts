@@ -1,9 +1,11 @@
 // Which chats an outage concerns, and why.
-import { skel, skeletonize, findKeys, streetKeys } from "./georgian.ts";
+import { skel, skeletonize, findKeys, streetKeys, mergeSpans } from "./georgian.ts";
 import type { Span } from "./georgian.ts";
 import { wanted } from "./types.ts";
 import type { Outage, Utility } from "./types.ts";
 import { ROADS_CITY } from "./sources/georoad.ts";
+import { streetSpec, guardAllows } from "./streets.ts";
+import type { Guard } from "./streets.ts";
 
 export interface Sub {
   id: number;
@@ -29,6 +31,11 @@ export interface Sub {
    * Bakuriani (see src/places.ts).
    */
   place?: string[];
+  /**
+   * A street picked from the gazetteer: what tells it from the city's other
+   * streets of its surname (see src/streets.ts).
+   */
+  guard?: Guard;
 }
 
 export const DEFAULT_CITY = "თბილისი";
@@ -40,6 +47,12 @@ export function citySkel(city: string): string {
 /** A street subscription as stored: the keys are derived once, at subscription time. */
 export function streetSub(label: string, city = DEFAULT_CITY): Omit<Sub, "id" | "chatId"> {
   return { kind: "street", city: citySkel(city), label: label.trim(), keys: streetKeys(label) };
+}
+
+/** A street picked from the gazetteer by its canonical Georgian name. */
+export function gazetteerSub(label: string, ka: string, city = DEFAULT_CITY): Omit<Sub, "id" | "chatId"> {
+  const { keys, guard } = streetSpec(ka, city);
+  return { kind: "street", city: citySkel(city), label: label.trim(), keys, ...(guard ? { guard } : {}) };
 }
 
 /**
@@ -54,16 +67,33 @@ export function placeSub(label: string, city: string, place: string, street?: st
 
 /**
  * The keys column holds the settlement's keys too, marked "@", so that the
- * same street in two villages of one municipality is two subscriptions.
+ * same street in two villages of one municipality is two subscriptions; and
+ * a gazetteer street's guard, marked "!", so that Irine and Simon
+ * Skhirtladze Streets are two as well.
  */
-export function storedKeys(sub: Pick<Sub, "keys" | "place">): string {
-  return JSON.stringify([...(sub.place ?? []).map((k) => `@${k}`), ...sub.keys]);
+export function storedKeys(sub: Pick<Sub, "keys" | "place" | "guard">): string {
+  return JSON.stringify([
+    ...(sub.place ?? []).map((k) => `@${k}`),
+    ...sub.keys,
+    ...(sub.guard ? [`!${JSON.stringify(sub.guard)}`] : []),
+  ]);
 }
 
-export function fromStoredKeys(json: string): Pick<Sub, "keys" | "place"> {
+export function fromStoredKeys(json: string): Pick<Sub, "keys" | "place" | "guard"> {
   const all = JSON.parse(json) as string[];
   const place = all.filter((k) => k.startsWith("@")).map((k) => k.slice(1));
-  return { keys: all.filter((k) => !k.startsWith("@")), ...(place.length ? { place } : {}) };
+  const guard = all.find((k) => k.startsWith("!"));
+  return {
+    keys: all.filter((k) => !k.startsWith("@") && !k.startsWith("!")),
+    ...(place.length ? { place } : {}),
+    ...(guard ? { guard: JSON.parse(guard.slice(1)) as Guard } : {}),
+  };
+}
+
+/** Where a street subscription's street is named in `text`. */
+export function subSpans(text: string, sub: Pick<Sub, "keys" | "guard">, sk?: ReturnType<typeof skeletonize>): Span[] {
+  const spans = findKeys(text, sub.keys, sk);
+  return sub.guard ? spans.filter((sp) => guardAllows(text, sp, sub.guard!)) : spans;
 }
 
 /**
@@ -73,8 +103,8 @@ export function fromStoredKeys(json: string): Pick<Sub, "keys" | "place"> {
  * when nothing changes, or when the label does not give back the same whole
  * phrase — then the label is not what the keys were made from, and they stay.
  */
-export function rekeyed(sub: Pick<Sub, "kind" | "city" | "label" | "keys" | "place">): string[] | undefined {
-  if (sub.kind === "city" || sub.keys.length === 0) return undefined;
+export function rekeyed(sub: Pick<Sub, "kind" | "city" | "label" | "keys" | "place" | "guard">): string[] | undefined {
+  if (sub.kind === "city" || sub.keys.length === 0 || sub.guard) return undefined;
   const prefixed = sub.kind === "street" && (sub.place?.length || sub.city !== citySkel(DEFAULT_CITY));
   const street = prefixed ? sub.label.split(", ").slice(1).join(", ") : sub.label;
   if (!street) return undefined;
@@ -141,7 +171,7 @@ export function matchOutage(
     } else if (sub.kind === "street" || sub.kind === "road") {
       sk ??= skeletonize(text);
       if (!o.wholeCity) {
-        if (findKeys(text, sub.keys, sk).length === 0 && !inCutDistrict(o, sub)) continue;
+        if (subSpans(text, sub, sk).length === 0 && !inCutDistrict(o, sub)) continue;
         // A street of that name elsewhere in the municipality is not this one.
         if (sub.place?.length && findKeys(text, sub.place, sk).length === 0) continue;
       }
@@ -187,11 +217,10 @@ export function sameDistrict(a: string, b: string): boolean {
 export function learnedDistrict(o: Outage, sub: Sub): string | undefined {
   if (sub.kind !== "street" || sub.city !== citySkel(o.city)) return undefined;
   if (!o.district || o.districts || o.wholeDistricts || o.addresses.length === 0) return undefined;
-  return findKeys(o.addresses.join(", "), sub.keys).length > 0 ? o.district : undefined;
+  return subSpans(o.addresses.join(", "), sub).length > 0 ? o.district : undefined;
 }
 
 /** Where the given subscriptions' streets appear in `text`, for highlighting. */
 export function highlightSpans(text: string, subs: Sub[]): Span[] {
-  const keys = subs.flatMap((s) => s.keys);
-  return keys.length ? findKeys(text, keys) : [];
+  return mergeSpans(subs.flatMap((s) => (s.keys.length ? subSpans(text, s) : [])));
 }

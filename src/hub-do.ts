@@ -13,16 +13,17 @@
 // The flow on every alarm:  poll due sources → diff → outbox → drain → re-arm.
 import { DurableObject } from "cloudflare:workers";
 import { SOURCES, sourceByName } from "./sources/index.ts";
-import { matchOutage, cityParts, streetSub, citySub, roadSub, placeSub, storedKeys, fromStoredKeys, rekeyed, citySkel, learnedDistrict, DEFAULT_CITY } from "./match.ts";
+import { matchOutage, cityParts, streetSub, gazetteerSub, subSpans, citySub, roadSub, placeSub, storedKeys, fromStoredKeys, rekeyed, citySkel, learnedDistrict, DEFAULT_CITY } from "./match.ts";
 import { settlementsOf, placeKey, fromFullAddress, KNOWN_SETTLEMENTS } from "./places.ts";
 import type { PlaceQuery } from "./places.ts";
-import { readings, candidates, needsChoice } from "./candidates.ts";
+import { readings, candidates, needsChoice, gazetteerReadings, gazetteerReading } from "./candidates.ts";
 import type { Candidate } from "./candidates.ts";
 import type { Settlement } from "./places.ts";
 import type { Sub } from "./match.ts";
 import { renderOutage, UTILITY_ICON } from "./render.ts";
 import { fingerprint, isCurrent, currentUntil, sha256, median, MISSES_TO_FINISH, UNTIL_FINISHED } from "./diff.ts";
-import { findKeys, translit } from "./georgian.ts";
+import { translit } from "./georgian.ts";
+import { streetName } from "./streets.ts";
 import { moveChat } from "./chat-move.ts";
 import { tg, describe, isChatGone, isNotModified, TelegramError, escapeHtml } from "./telegram.ts";
 import { nowSec, fmtDuration, fmtDateTime, TBILISI_OFFSET_SEC } from "./time.ts";
@@ -945,8 +946,10 @@ export class Hub extends DurableObject<Env> {
   }
 
   /** `district`, when given, is the subscriber's own word on where the street is. */
-  async addStreet(chat: ChatInfo, label: string, city = DEFAULT_CITY, district?: string | string[]): Promise<AddResult> {
-    const sub = streetSub(label, city);
+  async addStreet(
+    chat: ChatInfo, label: string, city = DEFAULT_CITY, district?: string | string[], canonical?: string,
+  ): Promise<AddResult> {
+    const sub = canonical ? gazetteerSub(label, canonical, city) : streetSub(label, city);
     if (sub.keys.length === 0) {
       return { ok: false, error: "too_short", current: 0, examples: [], districts: [] };
     }
@@ -964,7 +967,7 @@ export class Hub extends DurableObject<Env> {
     const settlementsNamed = (w: string) => this.settlementsNamed(w);
     // "Ilia Chavchavadze Ave 37, Tbilisi 0179, Georgia", pasted from a map.
     const typed = fromFullAddress(text, known, (w) => settlementsNamed(w).length > 0) ?? text;
-    const qs = readings(typed, known, settlementsNamed, (w) => this.tbilisiStreet(w), DEFAULT_CITY);
+    const qs = gazetteerReadings(readings(typed, known, settlementsNamed, (w) => this.tbilisiStreet(w), DEFAULT_CITY));
     return await this.offer(chat, text, qs, false);
   }
 
@@ -974,7 +977,7 @@ export class Hub extends DurableObject<Env> {
    * point's own, so they are pinned; with more than one street, ask which.
    */
   async addReading(chat: ChatInfo, label: string, qs: PlaceQuery[]): Promise<PlaceOutcome> {
-    return await this.offer(chat, label, qs, true);
+    return await this.offer(chat, label, qs.map(gazetteerReading), true);
   }
 
   /** Subscribe to the one reading the notices support, or ask which of several. */
@@ -1041,7 +1044,8 @@ export class Hub extends DurableObject<Env> {
         ? { ok: false, error: "too_short", current: 0, examples: [], districts: [] }
         : { ...(await this.addCity(chat, q.city)), city: q.city };
       const districts = [q.district, ...(q.alsoDistricts ?? [])].filter((d): d is string => !!d);
-      return { ...(await this.addStreet(chat, q.street, q.city, districts)), city: q.city };
+      const label = q.canonical ? streetName(q.canonical, q.city, this.langOf(chat.id)) : q.street;
+      return { ...(await this.addStreet(chat, label, q.city, districts, q.canonical)), city: q.city };
     }
     const lang = this.langOf(chat.id);
     // "Бакуриани, Гоголадзе": the municipality is said in the confirmation, not in /list.
@@ -1096,7 +1100,7 @@ export class Hub extends DurableObject<Env> {
     for (const { ev, o } of events) {
       if (!matchOutage(o, [sub], () => UTILITIES).size) continue;
       if (sub.kind === "street" && examples.size < 3) {
-        const hit = o.addresses.find((a) => findKeys(a, sub.keys).length);
+        const hit = o.addresses.find((a) => subSpans(a, sub).length);
         if (hit) examples.add(hit);
       }
       if (sub.kind === "road" && examples.size < 3 && o.place) examples.add(o.place);

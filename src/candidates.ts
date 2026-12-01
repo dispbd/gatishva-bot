@@ -4,11 +4,11 @@
 // districts. When the notices of the last month leave more than one reading,
 // the bot asks instead of guessing; when they leave one, it subscribes and
 // still offers "not this one".
-import { findKeys } from "./georgian.ts";
 import { resolveCity } from "./cities.ts";
 import { parsePlace } from "./places.ts";
 import type { PlaceQuery, Settlement } from "./places.ts";
-import { matchOutage, streetSub, placeSub, citySkel, cityParts } from "./match.ts";
+import { matchOutage, streetSub, gazetteerSub, placeSub, subSpans, citySkel, cityParts } from "./match.ts";
+import { findStreets, streetNamed, hasStreets } from "./streets.ts";
 import type { Sub } from "./match.ts";
 import type { Outage, Utility } from "./types.ts";
 
@@ -66,9 +66,37 @@ export function readings(
   });
 }
 
+/**
+ * Typed streets as the real streets they may be: "Казбеги" is Kazbegi Avenue
+ * and Kazbegi Street, both in the gazetteer. A street it does not know — a
+ * village's, a new one — stays as typed and is matched as before.
+ */
+export function gazetteerReadings(qs: PlaceQuery[]): PlaceQuery[] {
+  const out = qs.flatMap((q) => {
+    if (q.place || !q.street || q.canonical || !hasStreets(q.city)) return [q];
+    const hits = findStreets(q.street, q.city);
+    return hits.length ? hits.map((h) => ({ ...q, canonical: h.street.ka })) : [q];
+  });
+  const seen = new Set<string>();
+  return out.filter((q) => {
+    const k = `${q.city}|${q.place ?? ""}|${q.canonical ?? q.street ?? ""}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/** A street named by a geocoder, as the gazetteer street it is, when that is clear. */
+export function gazetteerReading(q: PlaceQuery): PlaceQuery {
+  if (q.place || !q.street || q.canonical || !hasStreets(q.city)) return q;
+  const street = streetNamed(q.street, q.city);
+  return street ? { ...q, canonical: street.ka } : q;
+}
+
 /** The subscription a reading stands for. */
 export function subOf(q: PlaceQuery, label: string): Omit<Sub, "id" | "chatId"> {
-  return q.place ? placeSub(label, q.city, q.place, q.street) : streetSub(q.street ?? "", q.city);
+  if (q.place) return placeSub(label, q.city, q.place, q.street);
+  return q.canonical ? gazetteerSub(label, q.canonical, q.city) : streetSub(q.street ?? "", q.city);
 }
 
 /**
@@ -87,7 +115,7 @@ export function candidates(qs: PlaceQuery[], events: Outage[], defaultCity: stri
     const sub: Sub = { id: -1, chatId: -1, ...subOf(q, q.street ?? q.place ?? "") };
     if (sub.keys.length === 0) continue;
     const hits = events.filter((o) => matchOutage(o, [sub], () => ALL).size > 0);
-    const example = (o: Outage) => o.addresses.find((a) => findKeys(a, sub.keys).length > 0);
+    const example = (o: Outage) => o.addresses.find((a) => subSpans(a, sub).length > 0);
     if (q.place || q.city !== defaultCity || q.district) {
       out.push({ ...q, count: hits.length, example: hits.map(example).find(Boolean) });
       continue;
