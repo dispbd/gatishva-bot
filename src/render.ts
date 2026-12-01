@@ -6,11 +6,11 @@
 // text — sits in collapsed quotes underneath, with the reader's streets in bold
 // in both. A Georgian reader gets the original alone: the address list would
 // only repeat it.
-import { addressLocal, translit, findKeys } from "./georgian.ts";
+import { addressLocal, translit } from "./georgian.ts";
 import { t } from "./i18n.ts";
 import type { Lang, Reason } from "./i18n.ts";
 import type { Span } from "./georgian.ts";
-import { highlightSpans } from "./match.ts";
+import { highlightSpans, subSpans } from "./match.ts";
 import { preamble } from "./sources/common.ts";
 import type { Sub } from "./match.ts";
 import { escapeHtml } from "./telegram.ts";
@@ -113,7 +113,7 @@ export function renderOutage(o: Outage, subs: Sub[], state: RenderState = {}): s
   if (when) head.push(when);
 
   // The reader's own streets, in their language, bold — the line read first.
-  const mine = o.addresses.filter((a) => findKeys(a, streetSubs.flatMap((s) => s.keys)).length > 0);
+  const mine = o.addresses.filter((a) => streetSubs.some((s) => subSpans(a, s).length > 0));
   if (streetSubs.length) {
     if (mine.length) {
       head.push(`📍 ${mine.map((a) => `<b>${escapeHtml(addressLocal(a, lang))}</b>`).join(", ")}`);
