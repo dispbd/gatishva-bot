@@ -155,7 +155,7 @@ const TRAILING_HOUSE = /[\s,]+(?:№|N|No\.?|д\.|дом)?\s*\d+[\p{L}]?(?:\s*\/
  */
 const LEADING_HOUSE = /^(?:№\s*)?\d+[\p{L}]?(?:\s*\/\s*\d+[\p{L}]?)?\s+(?!(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр|იანვ|თებ|მარტ|აპრ|მაის|ივნ|ივლ|აგვ|სექტ|ოქტ|ნოემ|დეკ))(?=\p{L})/iu;
 const CITY_WORD = /^(?:г\.|город|ქ\.|ქალაქი|city of)\s*/i;
-const STREET_WORD = /(?:^|[\s.])(?:st|street|ave|avenue|lane|road|ул|улица|пр|проспект|пер|переулок|шоссе)(?=[\s.]|$)|ქ\.|ქუჩ|გამზ|შეს|ჩიხ/iu;
+const STREET_WORD = /(?:^|[\s.])(?:st|street|ave|avenue|lane|road|ул|улица|пр|проспект|пер|переулок|шоссе|gamziri|kucha|chikhi|shesakhvevi)(?=[\s.]|$)|ქ\.|ქუჩ|გამზ|შეს|ჩიხ/iu;
 
 /**
  * An address copied from a maps app or a contact card — "Ilia Chavchavadze

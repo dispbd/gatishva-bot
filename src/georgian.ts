@@ -136,6 +136,13 @@ const STREET_TYPE_WORDS = [
   "ul", "ulica", "pr", "prosp", "prospekt", "per", "pereulok", "tupik", "pl", "ploshad",
   "shose", "shosse", "kv", "kvartal", "mkr", "mikroraion", "rn", "raion",
   "st", "str", "street", "ave", "avenue", "lane", "ln", "rd", "road", "sq", "square", "blind", "alley",
+  // Georgian's own words, romanised as maps and signs give them — "Aleksandre
+  // Kazbegis gamziri" — in the nominative and the common case forms. Taken
+  // for a surname, "gamziri" matched every avenue in the city (2026-12-01).
+  "gamziri", "gamzirze", "gamzirs", "gamz", "kucha", "kuchis", "kuchaze", "kuchas",
+  "chikhi", "chikhis", "chikhze", "shesakhvevi", "shesakhvevis", "shesakhvevze",
+  "moedani", "moednis", "moedanze", "gzatketsili", "gzatketsilis", "kheivani", "kheivnis",
+  "dasakhleba", "dasakhlebis", "ubani", "ubnis", "kvartali", "kvartlis", "mikroraioni", "mikroraionis",
 ];
 // Compared as skeletons, since skeletons are what the query is turned into —
 // "street" itself skeletonizes to "stret".
