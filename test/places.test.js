@@ -87,3 +87,17 @@ test("a village marker is a word of its own", () => {
   assert.deepEqual(settlementsOf({ ...o, addresses: ["(სოფ.ახალდაბა)იეთიმ გურჯის ქ"] }), ["ახალდაბა"]);
   assert.deepEqual(settlementsOf({ ...o, addresses: ["სოფ. ჭოგნარის ნაწილი"] }), ["ჭოგნარი"]);
 });
+
+test("stored subscriptions take the surname key, from the label they were made with", async () => {
+  const { rekeyed, citySkel } = await import("../src/match.ts");
+  const tb = citySkel(DEFAULT_CITY);
+  assert.deepEqual(rekeyed({ kind: "street", city: tb, label: "пр. Александре Казбеги", keys: ["aleksandrekazbeg", "aleksandr"] }), ["aleksandrekazbeg", "kazbeg"]);
+  // The town in front of the label was never part of the keys.
+  assert.deepEqual(rekeyed({ kind: "street", city: citySkel("ბათუმი"), label: "Батуми, Илья Чавчавадзе", keys: ["ilachavchavadz", "chavchavadz"] }), undefined);
+  assert.deepEqual(
+    rekeyed({ kind: "street", city: citySkel("ბორჯომი"), label: "Бакуриани, Раймонд Гоголадзе", keys: ["raimondgogoladz", "raimond"], place: ["bakurian"] }),
+    ["raimondgogoladz", "gogoladz"],
+  );
+  // A label that does not give back the same phrase is not touched.
+  assert.equal(rekeyed({ kind: "street", city: tb, label: "Что-то другое", keys: ["aleksandrekazbeg", "aleksandr"] }), undefined);
+});

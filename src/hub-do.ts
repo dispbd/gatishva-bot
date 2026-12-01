@@ -13,7 +13,7 @@
 // The flow on every alarm:  poll due sources → diff → outbox → drain → re-arm.
 import { DurableObject } from "cloudflare:workers";
 import { SOURCES, sourceByName } from "./sources/index.ts";
-import { matchOutage, cityParts, streetSub, citySub, roadSub, placeSub, storedKeys, fromStoredKeys, citySkel, learnedDistrict, DEFAULT_CITY } from "./match.ts";
+import { matchOutage, cityParts, streetSub, citySub, roadSub, placeSub, storedKeys, fromStoredKeys, rekeyed, citySkel, learnedDistrict, DEFAULT_CITY } from "./match.ts";
 import { settlementsOf, placeKey, fromFullAddress, KNOWN_SETTLEMENTS } from "./places.ts";
 import type { PlaceQuery } from "./places.ts";
 import { readings, candidates, needsChoice } from "./candidates.ts";
@@ -229,6 +229,7 @@ export class Hub extends DurableObject<Env> {
     const now = nowSec();
     this.backfillDistricts();
     this.backfillSettlements();
+    this.rekeySubs();
     this.reconcileFacebook();
     try {
       await this.pollDue(now);
@@ -504,6 +505,24 @@ export class Hub extends DurableObject<Env> {
       this.learnSettlements(JSON.parse(ev.data) as Outage, now);
     }
     this.setMeta("settlements_learned", String(now));
+  }
+
+  /**
+   * Once: subscriptions made while streetKeys offered the longest word keep
+   * it — "aleksandr" for "Александре Казбеги" matched every Aleksandre
+   * street. They take the surname now (see rekeyed).
+   */
+  private rekeySubs(): void {
+    if (this.meta("keys_surname")) return;
+    let n = 0;
+    for (const sub of this.allSubs()) {
+      const keys = rekeyed(sub);
+      if (!keys) continue;
+      this.sql.exec(`UPDATE OR IGNORE subs SET keys = ? WHERE id = ?`, storedKeys({ keys, place: sub.place }), sub.id);
+      n++;
+    }
+    if (n) console.log(`rekeyed ${n} subscriptions by surname`);
+    this.setMeta("keys_surname", String(nowSec()));
   }
 
   /** The settlements a typed name may be, the seeded ones included. */

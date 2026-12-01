@@ -144,3 +144,15 @@ test("settlements, quarters, dates and ordinals", () => {
   assert.equal(addressRu("ჭიხარულა"), "Чихарула"); // not a dead end, ჩიხი
   assert.equal(addressRu("ბორჯომი, ბაკურიანი, რაიმონდ (გურამ) გოგოლაძის"), "Борджоми, Бакуриани, Раймонд (Гурам) Гоголадзе");
 });
+
+test("the second key is the surname, not the longest word", () => {
+  // "aleksandr" matched every "ალექსანდრე …" street (2026-12-01).
+  assert.deepEqual(streetKeys("пр. Александре Казбеги"), ["aleksandrekazbeg", "kazbeg"]);
+  assert.equal(findKeys("ალექსანდრე ჯავახიშვილის ქ.", streetKeys("пр. Александре Казбеги")).length, 0);
+  assert.ok(findKeys("ალექსანდრე ყაზბეგის გამზ. N 12", streetKeys("пр. Александре Казбеги")).length > 0);
+  // A short surname is not a key of its own: "წმინდა" would match half the city.
+  assert.deepEqual(streetKeys("Цминда Нино"), ["cmindanin"]);
+  // Numbers and initials are not names.
+  assert.deepEqual(streetKeys("Руставели 12"), ["rustaveli12", "rustavel"]);
+  assert.deepEqual(streetKeys("I. Skhirtladze Street"), ["ishirtladz", "shirtladz"]);
+});
