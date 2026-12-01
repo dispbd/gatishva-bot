@@ -75,6 +75,8 @@ test("an address pasted from a map reads like a typed one", () => {
   assert.equal(read("Tamar Mepe St, 5, Kutaisi, Imereti, Georgia"), "Kutaisi, Tamar Mepe St");
   assert.equal(read("Merab Kostava St 15/1, Bakuriani 1200, Georgia"), "Bakuriani, Merab Kostava St");
   assert.equal(read("Руставели 12"), "Руставели");
+  // Copied from Google on two lines (2026-12-01).
+  assert.equal(read("I. Skhirtladze Street, 32B\nTbilisi"), "I. Skhirtladze Street");
   // Not a pasted address: left to the usual reading.
   assert.equal(read("Политковская, Мтацминда"), undefined);
   assert.equal(read("Батуми, Руставели"), undefined);

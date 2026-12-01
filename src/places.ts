@@ -167,7 +167,8 @@ export function fromFullAddress(
   known: string[],
   isSettlement: (name: string) => boolean = () => false,
 ): string | undefined {
-  const raw = text.split(",").map((p) => p.trim()).filter(Boolean);
+  // Google copies an address on two lines: "I. Skhirtladze Street, 32B⏎Tbilisi".
+  const raw = text.split(/[,\n]/).map((p) => p.trim()).filter(Boolean);
   const country = raw.some((p) => COUNTRY.test(p));
   const postcode = new RegExp(POSTCODE.source).test(text);
   const houses = raw.some((p) => HOUSE.test(p)) || raw.some((p) => TRAILING_HOUSE.test(p) && /\p{L}{3}/u.test(p));
