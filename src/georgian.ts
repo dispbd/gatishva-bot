@@ -153,8 +153,8 @@ export const MIN_KEY = 4;
  * the subscription if its text contains any of them at the start of a word.
  *
  * The whole phrase comes first, so "26 мая" or "Важа-Пшавела" match as written.
- * For several words the longest one is offered too, because the texts often
- * name a street by surname alone: "Ильи Чавчавадзе" must still find
+ * For several words the surname — the last name word — is offered too, because
+ * the texts often name a street by it alone: "Ильи Чавчавадзе" must still find
  * "ჭავჭავაძის". Each key loses a trailing vowel — the nominative ending that
  * Georgian replaces with its case endings (ჭავჭავაძე → ჭავჭავაძის).
  */
@@ -165,8 +165,13 @@ export function streetKeys(query: string): string[] {
   const phrase = stem(skel(words.join(" ")));
   if (phrase.length >= MIN_KEY) keys.push(phrase);
   if (words.length > 1) {
-    const longest = words.map((w) => stem(skel(w))).sort((a, b) => b.length - a.length)[0];
-    if (longest && longest.length >= 6 && !keys.includes(longest)) keys.push(longest);
+    // The surname, which is the last name word: "Александре Казбеги" is found
+    // as "ყაზბეგის". Not the longest word — that was "Александре", and every
+    // "ალექსანდრე …" street matched it (2026-12-01).
+    // Numbers and initials are not names: "Руставели 12", "I. Skhirtladze".
+    const named = words.filter((w) => /\p{L}{3}/u.test(w));
+    const surname = named.length ? stem(skel(named[named.length - 1]!)) : undefined;
+    if (surname && surname.length >= 5 && !keys.includes(surname)) keys.push(surname);
   }
   return keys;
 }

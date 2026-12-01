@@ -10,7 +10,7 @@
 // update looks up first: a new chat takes its first user's Telegram language.
 import { hub } from "./hub-do.ts";
 import type { ChatInfo, AddResult, ReportResult, PlaceOutcome } from "./hub-do.ts";
-import { reverseGeocode, placeOfAddress, findMapLink, readLink } from "./geo.ts";
+import { reverseGeocode, placeOfAddress, findMapLink, readLink, streetsNear, NEAR_STREETS } from "./geo.ts";
 import type { Point, LinkRead } from "./geo.ts";
 import { isWholeCity } from "./candidates.ts";
 import type { Candidate } from "./candidates.ts";
@@ -102,10 +102,14 @@ async function followPoint(env: Env, m: TgMessage, p: Point, lang: Lang): Promis
   const q = address && placeOfAddress(address);
   if (q === "outside") return await send(env, m.chat.id, S.locationOutside);
   if (!q) return await send(env, m.chat.id, S.locationUnknown);
-  // The street as the chat reads it: "пр. Илия Чавчавадзе", or Georgian as published.
-  const street = q.street && (lang === "ka" ? q.street : addressLocal(q.street, lang));
-  const label = [q.place && translit(q.place, lang), street].filter(Boolean).join(", ");
-  const out = await hub(env).addReading(chatOf(m.chat), label, { ...q, ...(street ? { street } : {}) });
+  // The street at the pin and the ones around it: at a corner the pin is
+  // often nearer the other street. As the chat reads them: "пр. Илия
+  // Чавчавадзе", or Georgian as published.
+  const local = (s: string) => (lang === "ka" ? s : addressLocal(s, lang));
+  const streets = q.street ? [...new Set([q.street, ...(await streetsNear(p))])].slice(0, NEAR_STREETS) : [];
+  const qs = streets.length ? streets.map((s) => ({ ...q, street: local(s) })) : [q];
+  const label = [q.place && translit(q.place, lang), qs[0]!.street].filter(Boolean).join(", ");
+  const out = await hub(env).addReading(chatOf(m.chat), label, qs);
   await replyOutcome(env, m.chat.id, label, out, lang);
 }
 
@@ -233,7 +237,8 @@ async function addStreet(env: Env, m: TgMessage, text: string, lang: Lang): Prom
 /** The question with its buttons, or the confirmation with "✏️ Не то". */
 async function replyOutcome(env: Env, chatId: number, typed: string, out: PlaceOutcome, lang: Lang): Promise<void> {
   if (out.status === "choose") {
-    return await send(env, chatId, chooseText(typed, lang), { reply_markup: chooseKeyboard(out.pending, out.candidates, lang) });
+    const title = out.near ? t(lang).chooseNear : chooseText(typed, lang);
+    return await send(env, chatId, title, { reply_markup: chooseKeyboard(out.pending, out.candidates, lang) });
   }
   const r = out.result;
   await send(env, chatId, confirmation(r, r.city ?? DEFAULT_CITY, lang), r.ok ? notThisKeyboard(out.pending, lang) : {});
@@ -459,7 +464,10 @@ async function onButton(env: Env, q: TgCallbackQuery): Promise<void> {
     const p = await hub(env).notThis(chatId, pending);
     if (!p) return void (await Promise.all([answer(t(lang).choiceExpired), edit(t(lang).choiceExpired)]));
     await answer(t(lang).removed);
-    if (p.candidates.length > 1) return void (await edit(chooseText(p.text, lang), { reply_markup: chooseKeyboard(pending, p.candidates, lang) }));
+    if (p.candidates.length > 1) {
+      const title = p.near ? t(lang).chooseNear : chooseText(p.text, lang);
+      return void (await edit(title, { reply_markup: chooseKeyboard(pending, p.candidates, lang) }));
+    }
     await edit(t(lang).retype);
     return await askStreet(env, chatId, lang, q.from);
   }

@@ -66,6 +66,23 @@ export function fromStoredKeys(json: string): Pick<Sub, "keys" | "place"> {
   return { keys: all.filter((k) => !k.startsWith("@")), ...(place.length ? { place } : {}) };
 }
 
+/**
+ * A stored subscription's keys as streetKeys gives them now, from the label
+ * it was made with: "Батуми, Руставели" and "Бакуриани, Гоголадзе" carry the
+ * town or the settlement in front, which the keys never included. Undefined
+ * when nothing changes, or when the label does not give back the same whole
+ * phrase — then the label is not what the keys were made from, and they stay.
+ */
+export function rekeyed(sub: Pick<Sub, "kind" | "city" | "label" | "keys" | "place">): string[] | undefined {
+  if (sub.kind === "city" || sub.keys.length === 0) return undefined;
+  const prefixed = sub.kind === "street" && (sub.place?.length || sub.city !== citySkel(DEFAULT_CITY));
+  const street = prefixed ? sub.label.split(", ").slice(1).join(", ") : sub.label;
+  if (!street) return undefined;
+  const keys = streetKeys(street);
+  if (keys[0] !== sub.keys[0] || JSON.stringify(keys) === JSON.stringify(sub.keys)) return undefined;
+  return keys;
+}
+
 /** A road, a pass or a village on one: "Гудаури", "Омало". */
 export function roadSub(label: string): Omit<Sub, "id" | "chatId"> {
   return { kind: "road", city: citySkel(ROADS_CITY), label: label.trim(), keys: streetKeys(label) };
