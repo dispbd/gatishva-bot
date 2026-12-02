@@ -142,6 +142,22 @@ export function haystack(o: Outage): string {
 }
 
 /**
+ * Why a subscription matched an outage, for the log: the words it was found
+ * by, or the district or city it covers. A notice nobody expected can then be
+ * traced to the key that caught it.
+ */
+export function matchReason(o: Outage, sub: Sub): string {
+  if (o.utility === "weather") return "weather warning for the city";
+  if (sub.kind === "city") return "whole city subscription";
+  if (o.wholeCity) return "outage covers the whole city";
+  const text = haystack(o);
+  const words = [...new Set(subSpans(text, sub).map(([a, b]) => text.slice(a, b)))];
+  if (words.length) return `found ${words.slice(0, 3).map((w) => JSON.stringify(w)).join(", ")}${words.length > 3 ? ` +${words.length - 3}` : ""}`;
+  if (inCutDistrict(o, sub)) return `district ${cutDistricts(o).join("/")} cut whole`;
+  return "no reason found";
+}
+
+/**
  * The subscriptions an outage satisfies, grouped by chat. `utilitiesOf` gives a
  * chat's chosen utilities; a chat that turned gas off hears nothing about gas.
  */
