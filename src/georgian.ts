@@ -12,6 +12,8 @@
 // Telasi's texts are full of words broken by stray spaces ("მას ივის",
 // "ბუაჩი ძის"), and a match must survive them.
 import type { Lang } from "./i18n.ts";
+// A cycle (cities.ts uses skel), harmless: the list is read only inside a call.
+import { KNOWN_CITIES } from "./cities.ts";
 
 const KA_TO_SKEL: Record<string, string> = {
   "ა": "a", "ბ": "b", "გ": "g", "დ": "d", "ე": "e", "ვ": "v", "ზ": "z", "თ": "t",
@@ -166,7 +168,7 @@ export const MIN_KEY = 4;
  * Georgian replaces with its case endings (ჭავჭავაძე → ჭავჭავაძის).
  */
 export function streetKeys(query: string): string[] {
-  const words = query.split(/[\s,.;:()]+/).filter((w) => w && !isTypeWord(w));
+  const words = withoutTown(query).split(/[\s,.;:()]+/).filter((w) => w && !isTypeWord(w));
   const stem = (k: string) => (k.length > MIN_KEY && /[aeiou]$/.test(k) ? k.slice(0, -1) : k);
   const keys: string[] = [];
   const phrase = stem(skel(words.join(" ")));
@@ -181,6 +183,29 @@ export function streetKeys(query: string): string[] {
     if (surname && surname.length >= 5 && !keys.includes(surname)) keys.push(surname);
   }
   return keys;
+}
+
+let townSkels: Set<string> | undefined;
+
+/**
+ * The query without the town and country a geocoder appends: "14 Krtsanisi
+ * St, T'bilisi" is Krtsanisi street. Kept, "tbilis" became the surname key and
+ * every Tbilisi notice matched (2026-12-02). A part that is only a town or a
+ * postcode goes while something else is left: the country and Tbilisi first,
+ * then other towns from the end, since some streets bear a town's name —
+ * "Казбеги, Тбилиси" is Kazbegi street.
+ */
+function withoutTown(query: string): string {
+  const stem = (k: string) => (k.length > MIN_KEY && /[aeiou]$/.test(k) ? k.slice(0, -1) : k);
+  townSkels ??= new Set(KNOWN_CITIES.map((c) => stem(skel(c))));
+  const country = new Set(["საქართველო", "Georgia", "Грузия"].map((c) => stem(skel(c))));
+  const tbilisi = stem(skel("თბილისი"));
+  const parts = query.split(",").map((p) => ({ p, k: stem(skel(p.replace(/\d+/g, ""))) }));
+  const rank = (k: string) => (k === "" || country.has(k) ? 0 : k === tbilisi ? 1 : townSkels!.has(k) ? 2 : -1);
+  for (const r of [0, 1, 2]) {
+    for (let i = parts.length - 1; i >= 0 && parts.length > 1; i--) if (rank(parts[i]!.k) === r) parts.splice(i, 1);
+  }
+  return parts.map((x) => x.p).join(",");
 }
 
 /** A matched span of the original text, [start, end). */

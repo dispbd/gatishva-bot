@@ -513,10 +513,11 @@ export class Hub extends DurableObject<Env> {
   /**
    * Once: subscriptions made while streetKeys offered the longest word keep
    * it — "aleksandr" for "Александре Казбеги" matched every Aleksandre
-   * street. They take the surname now (see rekeyed).
+   * street. They take the surname now (see rekeyed). Again for the town a
+   * geocoder appended, whose "tbilis" matched every Tbilisi notice.
    */
   private rekeySubs(): void {
-    if (this.meta("keys_surname")) return;
+    if (this.meta("keys_no_town")) return;
     let n = 0;
     for (const sub of this.allSubs()) {
       const keys = rekeyed(sub);
@@ -524,8 +525,8 @@ export class Hub extends DurableObject<Env> {
       this.sql.exec(`UPDATE OR IGNORE subs SET keys = ? WHERE id = ?`, storedKeys({ keys, place: sub.place }), sub.id);
       n++;
     }
-    if (n) console.log(`rekeyed ${n} subscriptions by surname`);
-    this.setMeta("keys_surname", String(nowSec()));
+    if (n) console.log(`rekeyed ${n} subscriptions`);
+    this.setMeta("keys_no_town", String(nowSec()));
   }
 
   /** The settlements a typed name may be, the seeded ones included. */

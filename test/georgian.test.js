@@ -157,6 +157,17 @@ test("the second key is the surname, not the longest word", () => {
   assert.deepEqual(streetKeys("I. Skhirtladze Street"), ["ishirtladz", "shirtladz"]);
 });
 
+test("the town and country a geocoder appends are not names", () => {
+  // "tbilis" was the surname key, and every Tbilisi notice matched (2026-12-02).
+  assert.deepEqual(streetKeys("14 Krtsanisi St, T'bilisi"), ["14krcanis", "krcanis"]);
+  assert.deepEqual(streetKeys("Shota Nadiraishvili St, Tbilisi, Georgia"), streetKeys("Shota Nadiraishvili St"));
+  assert.deepEqual(streetKeys("Kazbegi Ave, Tbilisi 0160"), ["kazbeg"]);
+  assert.equal(findKeys("ქ თბილისი/ლისი", streetKeys("14 Krtsanisi St, T'bilisi")).length, 0);
+  // A street named after a town keeps its name.
+  assert.deepEqual(streetKeys("Казбеги, Тбилиси"), ["kazbeg"]);
+  assert.deepEqual(streetKeys("Тбилиси, Казбеги"), ["kazbeg"]);
+});
+
 test("romanised Georgian street words are not names", () => {
   // "gamzir" matched every avenue in the city (2026-12-01).
   assert.deepEqual(streetKeys("Aleksandre Kazbegis gamziri"), ["aleksandrekazbegis", "kazbegis"]);

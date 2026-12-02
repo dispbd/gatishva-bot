@@ -109,7 +109,9 @@ export function rekeyed(sub: Pick<Sub, "kind" | "city" | "label" | "keys" | "pla
   const street = prefixed ? sub.label.split(", ").slice(1).join(", ") : sub.label;
   if (!street) return undefined;
   const keys = streetKeys(street);
-  if (keys[0] !== sub.keys[0] || JSON.stringify(keys) === JSON.stringify(sub.keys)) return undefined;
+  // The same phrase, or the phrase without the town a geocoder appended:
+  // "14krcanisitbilis" is now "14krcanis" (see withoutTown in src/georgian.ts).
+  if (!keys[0] || !sub.keys[0]!.startsWith(keys[0]) || JSON.stringify(keys) === JSON.stringify(sub.keys)) return undefined;
   return keys;
 }
 
