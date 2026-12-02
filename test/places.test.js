@@ -100,4 +100,9 @@ test("stored subscriptions take the surname key, from the label they were made w
   );
   // A label that does not give back the same phrase is not touched.
   assert.equal(rekeyed({ kind: "street", city: tb, label: "Что-то другое", keys: ["aleksandrekazbeg", "aleksandr"] }), undefined);
+  // The town a geocoder appended goes: "tbilis" matched every notice (2026-12-02).
+  assert.deepEqual(
+    rekeyed({ kind: "street", city: tb, label: "14 Krtsanisi St, T'bilisi", keys: ["14krcanisitbilis", "tbilis"] }),
+    ["14krcanis", "krcanis"],
+  );
 });
