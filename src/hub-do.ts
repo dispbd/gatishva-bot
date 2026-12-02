@@ -13,7 +13,7 @@
 // The flow on every alarm:  poll due sources → diff → outbox → drain → re-arm.
 import { DurableObject } from "cloudflare:workers";
 import { SOURCES, sourceByName } from "./sources/index.ts";
-import { matchOutage, cityParts, streetSub, gazetteerSub, subSpans, citySub, roadSub, placeSub, storedKeys, fromStoredKeys, rekeyed, citySkel, learnedDistrict, DEFAULT_CITY } from "./match.ts";
+import { matchOutage, matchReason, cityParts, streetSub, gazetteerSub, subSpans, citySub, roadSub, placeSub, storedKeys, fromStoredKeys, rekeyed, citySkel, learnedDistrict, DEFAULT_CITY } from "./match.ts";
 import { settlementsOf, placeKey, fromFullAddress, KNOWN_SETTLEMENTS } from "./places.ts";
 import type { PlaceQuery } from "./places.ts";
 import { readings, candidates, needsChoice, gazetteerReadings, gazetteerReading } from "./candidates.ts";
@@ -551,12 +551,14 @@ export class Hub extends DurableObject<Env> {
   private queueMatches(o: Outage, subs: Sub[], utilitiesOf: (id: number) => Utility[], op: Op): number {
     let n = 0;
     const off = o.source === REPORTS.name ? this.reportsOff() : undefined;
-    for (const chatId of matchOutage(o, subs, utilitiesOf).keys()) {
+    for (const [chatId, matched] of matchOutage(o, subs, utilitiesOf)) {
       if (off?.has(chatId)) continue;
       // Residents' unconfirmed signals stay off the public Page.
       if (chatId === FACEBOOK_CHAT && o.source === REPORTS.name) continue;
       const already = this.rows(`SELECT 1 FROM sent WHERE key = ? AND chat_id = ?`, o.key, chatId).length > 0;
       if (already && op === "new") continue;
+      const why = matched.map((s) => `#${s.id} ${JSON.stringify(s.label)}: ${matchReason(o, s)}`).join("; ");
+      console.log(`[match] ${op} ${o.key} → chat ${chatId} by ${why}`);
       this.enqueue(chatId, o.key, op);
       n++;
     }

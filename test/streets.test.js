@@ -111,3 +111,12 @@ test("typed readings become gazetteer streets; unknown ones stay as typed", () =
   assert.deepEqual(gazetteerReadings([village]), [village]);
   assert.equal(gazetteerReading({ city: T, street: "ალექსანდრე ყაზბეგის გამზირი" }).canonical, "ალექსანდრე ყაზბეგის გამზირი");
 });
+
+test("the log says what a subscription was found by", async () => {
+  const { matchReason, streetSub, citySub } = await import("../src/match.ts");
+  const o = { key: "k", source: "energo", utility: "power", city: T, title: "", text: "თბილისი/ლისი, ყაზბეგის გამზ. 12", addresses: [] };
+  const sub = { id: 3, chatId: 7, ...streetSub("Казбеги") };
+  assert.equal(matchReason(o, sub), 'found "ყაზბეგის"');
+  assert.equal(matchReason(o, { id: 4, chatId: 7, ...citySub(T) }), "whole city subscription");
+  assert.equal(matchReason(o, { id: 5, chatId: 7, ...streetSub("Политковская") }), "no reason found");
+});
